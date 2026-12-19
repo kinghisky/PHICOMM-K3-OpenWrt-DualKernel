@@ -1,0 +1,11 @@
+# Optional third-party feeds. Pin reviewed commits for reproducible production builds.
+# 重要：passwall 上游仓库已从 xiaorouji 组织迁移到 Openwrt-Passwall 组织。
+# 旧地址 https://github.com/xiaorouji/openwrt-passwall.git 现在返回 404，
+# 会导致 feeds/passwall_luci 拉取失败，并在 feeds 阶段直接以非零码退出。
+# 请使用下面的新地址；要完全可复现，可把 ;main / ;master 换成审核过的 commit 哈希。
+# 格式注意：OpenWrt 的 scripts/feeds 用 s/#.+$// 去注释，只认「# 后面还有字符」的注释，
+# 单独一个 # 成行会被判为语法错误：Syntax error in feeds.conf.default, line N。
+# scripts/setup_feeds.sh 只把下面的 src- 行写入 feeds.conf.default，注释不会被带进去。
+src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main
+src-git passwall_luci https://github.com/Openwrt-Passwall/openwrt-passwall.git;main
+src-git openclash https://github.com/vernesong/OpenClash.git;master

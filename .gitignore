@@ -1,0 +1,5 @@
+source/
+output/
+.config
+.config.old
+*.log
