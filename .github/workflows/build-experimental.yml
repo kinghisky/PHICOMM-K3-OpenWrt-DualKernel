@@ -1,0 +1,97 @@
+name: Build PHICOMM K3 (Experimental 6.18)
+
+# 实验分支：目标 Linux 6.18。
+# 默认只执行「移植门禁检查」，门禁通过且勾选“允许编译”后才会真正构建。
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "OpenWrt 源码分支"
+        required: false
+        default: "main"
+        type: string
+      allow_build:
+        description: "移植完成后允许真正编译（默认仅做门禁检查）"
+        required: false
+        default: false
+        type: boolean
+      enable_proxy_feeds:
+        description: "附加第三方 feed（passwall / OpenClash）"
+        required: false
+        default: false
+        type: boolean
+      openwrt_verbosity:
+        description: "编译详细度：s=完整命令（默认，便于看报错）；1=安静档（日志更小）"
+        required: false
+        default: "s"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  experimental:
+    name: 6.18 移植门禁与实验构建
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      OPENWRT_EXPERIMENTAL_BRANCH: ${{ inputs.branch || 'main' }}
+      ALLOW_EXPERIMENTAL_BUILD: ${{ inputs.allow_build && '1' || '0' }}
+      ENABLE_PROXY_FEEDS: ${{ inputs.enable_proxy_feeds && '1' || '0' }}
+      OPENWRT_VERBOSITY: ${{ inputs.openwrt_verbosity || 's' }}
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v5
+
+      - name: 校正脚本可执行权限
+        run: chmod +x scripts/*.sh
+
+      - name: 释放磁盘空间
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /usr/local/.ghcup /usr/local/share/powershell /usr/share/swift /usr/lib/jvm || true
+          sudo apt-get clean
+          df -h /
+
+      - name: 安装构建依赖
+        run: ./scripts/install_dependencies.sh
+
+      - name: 6.18 移植门禁检查
+        id: gate
+        continue-on-error: true
+        run: ./scripts/prepare_experimental.sh
+
+      - name: 汇总门禁结果
+        run: |
+          if [ "${{ steps.gate.outcome }}" != "success" ]; then
+            echo "::warning ::6.18 移植门禁未通过：当前上游源码尚未为 bcm53xx 选择 6.18 或缺少补丁目录，实验分支此时不可编译（这是预期结果）。"
+          else
+            echo "门禁通过：源码树已选择 6.18 且存在补丁目录；正式编译前仍需人工评审补丁。"
+          fi
+
+      - name: 编译实验固件
+        if: steps.gate.outcome == 'success' && inputs.allow_build
+        run: ./scripts/build_experimental.sh
+
+      - name: 校验产物
+        if: steps.gate.outcome == 'success' && inputs.allow_build
+        run: ./scripts/verify_artifacts.sh output/experimental-6.18
+
+      - name: 上传实验制品
+        if: steps.gate.outcome == 'success' && inputs.allow_build
+        uses: actions/upload-artifact@v7
+        with:
+          name: k3-openwrt-experimental-6.18
+          path: output/experimental-6.18
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 上传构建日志（始终执行）
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: k3-build-logs-experimental
+          path: output/logs
+          if-no-files-found: ignore
+          retention-days: 14
