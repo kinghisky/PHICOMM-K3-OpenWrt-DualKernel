@@ -1,0 +1,95 @@
+name: Build PHICOMM K3 (Stable)
+
+# 稳定版固件构建：OpenWrt 稳定 tag（默认 v25.12.6），目标 bcm53xx / phicomm_k3。
+# 触发方式：Actions 页面手动运行，或推送 stable-* 标签。
+on:
+  workflow_dispatch:
+    inputs:
+      openwrt_tag:
+        description: "OpenWrt 稳定版 tag"
+        required: false
+        default: "v25.12.6"
+        type: string
+      openwrt_verbosity:
+        description: "编译详细度：s=完整命令（默认，便于看报错）；1=安静档（日志更小）"
+        required: false
+        default: "s"
+        type: string
+      enable_proxy_feeds:
+        description: "附加第三方 feed（passwall / OpenClash）"
+        required: false
+        default: false
+        type: boolean
+  push:
+    tags:
+      - "stable-*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-stable:
+    name: 编译稳定版固件 (bcm53xx / phicomm_k3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      OPENWRT_STABLE_TAG: ${{ inputs.openwrt_tag || 'v25.12.6' }}
+      ENABLE_PROXY_FEEDS: ${{ inputs.enable_proxy_feeds && '1' || '0' }}
+      OPENWRT_VERBOSITY: ${{ inputs.openwrt_verbosity || 's' }}
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v5
+
+      - name: 校正脚本可执行权限
+        run: chmod +x scripts/*.sh
+
+      - name: 释放磁盘空间
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /usr/local/.ghcup /usr/local/share/powershell /usr/share/swift /usr/lib/jvm || true
+          sudo apt-get clean
+          df -h /
+
+      - name: 安装构建依赖
+        run: ./scripts/install_dependencies.sh
+
+      - name: 环境自检
+        run: ./scripts/check_host.sh
+
+      - name: 拉取 OpenWrt 源码（${{ env.OPENWRT_STABLE_TAG }}）
+        run: ./scripts/fetch_stable.sh
+
+      - name: 审计 bcm53xx / K3 目标定义
+        run: ./scripts/audit_target.sh source/openwrt-stable || true
+
+      - name: 编译固件
+        run: ./scripts/build_stable.sh
+
+      - name: 校验产物
+        run: ./scripts/verify_artifacts.sh output/stable
+
+      - name: 上传固件制品
+        uses: actions/upload-artifact@v7
+        with:
+          name: k3-openwrt-stable-${{ env.OPENWRT_STABLE_TAG }}
+          path: output/stable
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 上传构建日志（始终执行）
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: k3-build-logs-${{ env.OPENWRT_STABLE_TAG }}
+          path: output/logs
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: 发布到 Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" output/stable/* \
+            --generate-notes --title "K3 OpenWrt 稳定版 ${GITHUB_REF_NAME}"
